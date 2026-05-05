@@ -1,0 +1,20 @@
+[Sun May  3 23:38:21 2026] ❌ Failed to send DM to @@hx.cr3: 404 Client Error: Not Found for url: https://i.instagram.com/api/v1/users/@hx.cr3/usernameinfo/
+[2026-05-03 23:26:40] triggerInstagramNotif → http://127.0.0.1/php/api/send_instagram.php  payload={"user_id":8,"message":"Your FoodHub order #7 has been placed! \ud83c\udf54 We'll keep you updated."}
+[2026-05-03 23:26:40] send_instagram response: <!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01//EN" "http://www.w3.org/TR/html4/strict.dtd">
+<html><head>
+<title>404 Not Found</title>
+</head><body>
+<h1>Not Found</h1>
+<p>The requested URL was not found on this server.</p>
+</body></html>
+
+[2026-05-05 20:24:49] triggerInstagramNotif → http://127.0.0.1/foodHUb/php/api/send_instagram.php  payload={"user_id":9,"message":"Your FoodHub order #7 has been placed! \ud83c\udf54 We'll keep you updated."}
+[2026-05-05 20:24:49] Request received — user_id=9  message="Your FoodHub order #7 has been placed! 🍔 We'll keep you updated."
+[2026-05-05 20:24:49] Handle resolved: @whvb
+[2026-05-05 20:24:49] ERROR: python3 not found on this system
+[2026-05-05 20:24:49] send_instagram response: {"error":"python3 not found"}
+[2026-05-05 20:24:56] triggerInstagramNotif → http://127.0.0.1/foodHUb/php/api/send_instagram.php  payload={"user_id":9,"message":"FoodHub Update \ud83d\udce6 Your order #7 is now delivered \u2014 enjoy your meal! \ud83c\udf89"}
+[2026-05-05 20:24:56] Request received — user_id=9  message="FoodHub Update 📦 Your order #7 is now delivered — enjoy your meal! 🎉"
+[2026-05-05 20:24:56] Handle resolved: @whvb
+[2026-05-05 20:24:56] ERROR: python3 not found on this system
+[2026-05-05 20:24:56] send_instagram response: {"error":"python3 not found"}
