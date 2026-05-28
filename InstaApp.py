@@ -5,84 +5,99 @@ from openai import OpenAI
 import json
 import mysql.connector
 from pathlib import Path
+import os
 
 # ─── CONFIG ──────────────────────────────────────────────────
-INSTAGRAM_USERNAME = "id"
-INSTAGRAM_PASSWORD = "password"
-GROQ_API_KEY = "GROQ_API_KEY"
+INSTAGRAM_USERNAME = "IDENTITY_HERE"
+INSTAGRAM_PASSWORD = "PASSWORD_HERE"
+GROQ_API_KEY = "API_KEY_HERE"
 SESSION_FILE = Path(__file__).parent / "instagram_session.json"
 
-# ─── DB CONNECTION (Unified with FoodHub) ───────────────────
-db = mysql.connector.connect(
-    host="127.0.0.1",
-    user="root",
-    password="nish",
-    database="foodhub"
-)
-cursor = db.cursor(dictionary=True)
+# ─── DB CONFIG ───────────────────────────────────────────────
+DB_CONFIG = {
+    "host": "127.0.0.1",
+    "user": "root",
+    "password": "nish",
+    "database": "foodhub"
+}
+
+def get_db():
+    """Always returns a fresh connection — avoids stale cursor issues."""
+    conn = mysql.connector.connect(**DB_CONFIG)
+    return conn, conn.cursor(dictionary=True)
 
 def load_menu():
-    # Load from FoodHub menu_items table
-    cursor.execute("SELECT id, name, price, category FROM menu_items WHERE available=1")
-    rows = cursor.fetchall()
-    return [{"id": r["id"], "name": r["name"], "price": float(r["price"]), "category": r["category"]} for r in rows]
+    conn, cur = get_db()
+    cur.execute("SELECT id, name, price, category, restaurant_id FROM menu_items WHERE available=1")
+    rows = cur.fetchall()
+    cur.close()
+    conn.close()
+    return [{"id": r["id"], "name": r["name"], "price": float(r["price"]), "category": r["category"], "restaurant_id": r["restaurant_id"]} for r in rows]
 
 def save_order(insta_username, state):
-    # 1. Find user_id from user_socials
-    cursor.execute("SELECT user_id FROM user_socials WHERE handle = %s AND platform = 'instagram'", (insta_username,))
-    user_row = cursor.fetchone()
-    
-    if user_row:
-        user_id = user_row['user_id']
-    else:
-        # Create a "Guest" user or handle as needed. For now, let's assume users are pre-registered
-        # or use a default guest user ID (e.g., 1)
-        user_id = 1 
+    conn, cur = get_db()
+    try:
+        # 1. Find user_id from user_socials
+        cur.execute("SELECT user_id FROM user_socials WHERE handle = %s AND platform = 'instagram'", (insta_username,))
+        user_row = cur.fetchone()
+        user_id = user_row['user_id'] if user_row else 1
 
-    # 2. Insert into orders table
-    # Default to restaurant_id 1 (Spice Garden) for Instagram orders, or logic to detect restaurant
-    restaurant_id = 1 
-    
-    # Calculate total amount
-    total_amount = 0
-    menu = load_menu()
-    items_to_save = []
-    
-    for ordered_item in state["items"]:
-        # Find matching menu item to get the real price and ID
-        match = next((m for m in menu if m['name'].lower() == ordered_item['name'].lower()), None)
-        if match:
-            qty = int(ordered_item.get('quantity', 1))
-            price = match['price']
-            total_amount += price * qty
-            items_to_save.append({
-                "menu_item_id": match['id'],
-                "quantity": qty,
-                "price": price
-            })
+        # 2. Match items and auto-detect restaurant_id
+        menu = load_menu()
+        items_to_save = []
+        total_amount = 0
+        restaurant_id = None
 
-    if not items_to_save:
-        return None
+        for ordered_item in state["items"]:
+            match = next((m for m in menu if m['name'].lower() == ordered_item['name'].lower()), None)
+            if match:
+                qty = int(ordered_item.get('quantity', 1))
+                price = match['price']
+                total_amount += price * qty
+                items_to_save.append({
+                    "menu_item_id": match['id'],
+                    "quantity": qty,
+                    "price": price
+                })
+                if restaurant_id is None:
+                    restaurant_id = match['restaurant_id']
 
-    cursor.execute(
-        "INSERT INTO orders (user_id, restaurant_id, total_amount, status) VALUES (%s, %s, %s, 'PLACED')",
-        (user_id, restaurant_id, total_amount)
-    )
-    order_id = cursor.lastrowid
+        if not items_to_save:
+            print(f"❌ No valid items matched for {insta_username}. State items: {state['items']}")
+            return None
 
-    # 3. Insert into order_items
-    for item in items_to_save:
-        cursor.execute(
-            "INSERT INTO order_items (order_id, menu_item_id, quantity, price) VALUES (%s, %s, %s, %s)",
-            (order_id, item['menu_item_id'], item['quantity'], item['price'])
+        if restaurant_id is None:
+            restaurant_id = 1
+
+        # 3. Insert order with source='instagram'
+        cur.execute(
+            "INSERT INTO orders (user_id, restaurant_id, total_amount, status, source) VALUES (%s, %s, %s, 'PLACED', 'instagram')",
+            (user_id, restaurant_id, total_amount)
         )
-    
-    # 4. Add a notification for the user
-    msg = f"Instagram Order #{order_id} received! Our team is preparing your {len(items_to_save)} items."
-    cursor.execute("INSERT INTO notifications (user_id, message) VALUES (%s, %s)", (user_id, msg))
-    
-    db.commit()
-    return order_id
+        order_id = cur.lastrowid
+
+        # 4. Insert order_items
+        for item in items_to_save:
+            cur.execute(
+                "INSERT INTO order_items (order_id, menu_item_id, quantity, price) VALUES (%s, %s, %s, %s)",
+                (order_id, item['menu_item_id'], item['quantity'], item['price'])
+            )
+
+        # 5. Add notification
+        msg = f"Instagram Order #{order_id} received! Preparing your {len(items_to_save)} item(s). Total: ₹{total_amount:.2f}"
+        cur.execute("INSERT INTO notifications (user_id, message) VALUES (%s, %s)", (user_id, msg))
+
+        conn.commit()
+        print(f"✅ Order #{order_id} committed — user_id={user_id}, restaurant_id={restaurant_id}, total=₹{total_amount}")
+        return order_id
+
+    except Exception as e:
+        print(f"❌ save_order() failed: {e}")
+        conn.rollback()
+        return None
+    finally:
+        cur.close()
+        conn.close()
 
 # ─── GROQ CLIENT ─────────────────────────────────────────────
 groq = OpenAI(
@@ -222,7 +237,7 @@ def instagram_login():
     cl.challenge_code_handler = lambda username, choice: input(
         f"\n🔐 Instagram sent a verification code to {choice}.\nEnter the code: "
     )
-    
+
     if SESSION_FILE.exists():
         try:
             cl.load_settings(SESSION_FILE)
@@ -233,10 +248,10 @@ def instagram_login():
         except Exception as e:
             print(f"⚠️ Saved session invalid, logging in fresh...")
             SESSION_FILE.unlink(missing_ok=True)
-    
+
     print("⏳ Waiting 10 seconds before fresh login...")
     time.sleep(10)
-    
+
     try:
         cl.login(INSTAGRAM_USERNAME, INSTAGRAM_PASSWORD)
         cl.dump_settings(SESSION_FILE)
@@ -279,28 +294,31 @@ def run_instagram_bot(menu, system_prompt):
                     }
 
                 session = user_sessions[user_id]
+
                 if msg.text:
                     reply, session["history"], session["state"], is_complete = process_message(
                         msg.text, session["history"], session["state"], system_prompt
                     )
                     cl.direct_send(reply, [msg.user_id])
                     print(f"🤖 [{username}] {reply}")
+                    print(f"DEBUG — is_complete: {is_complete}, state: {session['state']}")
+                    # ✅ FIXED: order check is INSIDE the if msg.text: block
+                    confirmation_keywords = ["order confirmed", "order placed", "will deliver", "cash on delivery"]
+                    reply_confirms = any(kw in reply.lower() for kw in confirmation_keywords)
 
-                    # Check both state AND if bot just confirmed the order
-                confirmation_keywords = ["order confirmed", "order placed", "will deliver", "cash on delivery"]
-                reply_confirms = any(kw in reply.lower() for kw in confirmation_keywords)
+                    if is_complete:
+                        print(f"🛒 Saving order for {username}, state: {session['state']}")
+                        order_id = save_order(username, session["state"])
+                        if order_id:
+                            confirm = f"✅ Order #{order_id} placed! We'll deliver to {session['state']['address']} soon 🛵"
+                            cl.direct_send(confirm, [msg.user_id])
+                            print(f"✅ Order #{order_id} saved for {username}")
+                        else:
+                            print(f"❌ save_order returned None — check item names match DB exactly")
+                        del user_sessions[user_id]
 
-                if is_complete or reply_confirms:
-                    print(f"🛒 Attempting to save order for {username}, state: {session['state']}")
-                    order_id = save_order(username, session["state"])
-                    if order_id:
-                        confirm = f"✅ Order #{order_id} placed! We'll deliver to {session['state']['address']} soon 🛵"
-                        cl.direct_send(confirm, [msg.user_id])
-                        print(f"✅ Order #{order_id} saved for {username}")
-                    else:
-                        print(f"❌ save_order returned None — check menu item names in DB")
-                    del user_sessions[user_id]
                 else:
+                    # Media handling
                     media_to_process = []
                     if msg.media: media_to_process = msg.media if isinstance(msg.media, list) else [msg.media]
                     if hasattr(msg, "media_share") and msg.media_share: media_to_process.append(msg.media_share)
@@ -314,28 +332,25 @@ def run_instagram_bot(menu, system_prompt):
                             print(f"🖼️ [{username}] Media reaction: {reaction}")
 
                 thread_last_seen[thread_id] = msg.id
+
         except Exception as e:
             err_msg = str(e).lower()
-            # Catching "challenge", "checkpoint", or the common 404/challenge pattern
             if any(x in err_msg for x in ["challenge", "checkpoint", "404", "login_required"]):
                 print(f"❌ Instagram Challenge/Auth Error: {e}")
-                print("⚠️  The account requires manual verification or has been flagged.")
-                print("💡  FIX: Log in to @foodhub527 via a web browser, solve the prompt, then restart.")
-                print("⌛  Backing off for 5 minutes...")
-                time.sleep(300) 
+                print("💡 FIX: Log in via browser, solve the prompt, then restart.")
+                print("⌛ Backing off for 5 minutes...")
+                time.sleep(300)
             else:
                 print(f"⚠️ Loop error: {e}")
-                time.sleep(10) 
-        
-        time.sleep(5) # Standard poll interval
+                time.sleep(10)
+
+        time.sleep(5)
 
 if __name__ == "__main__":
     import sys
 
     if len(sys.argv) >= 3:
-        # ── CLI MODE (called from send_instagram.php) ──────────────────
-        # Usage: python3 InstaApp.py <instagram_handle> <message>
-        target_handle = sys.argv[1].replace('@', '')  # Strip @ if present
+        target_handle = sys.argv[1].replace('@', '')
         dm_message    = sys.argv[2]
 
         cl = instagram_login()
@@ -347,7 +362,6 @@ if __name__ == "__main__":
             except Exception as e:
                 error_msg = f"❌ Failed to send DM to @{target_handle}: {e}"
                 print(error_msg)
-                # Log to the same debug log PHP uses if possible
                 log_file = SESSION_FILE.parent / "php/api/instagram_debug.log"
                 if log_file.parent.exists():
                     with open(log_file, "a") as f:
@@ -355,7 +369,6 @@ if __name__ == "__main__":
         else:
             print("❌ Instagram login failed — DM not sent.")
     else:
-        # ── BOT LOOP MODE (run manually) ───────────────────────────────
         menu          = load_menu()
         system_prompt = build_system_prompt(menu)
         run_instagram_bot(menu, system_prompt)
