@@ -7,16 +7,16 @@ import mysql.connector
 from pathlib import Path
 
 # ─── CONFIG ──────────────────────────────────────────────────
-INSTAGRAM_USERNAME = "cow.1156"
-INSTAGRAM_PASSWORD = "cowX123#"
-GROQ_API_KEY = "------------"
+INSTAGRAM_USERNAME = "id"
+INSTAGRAM_PASSWORD = "password"
+GROQ_API_KEY = "GROQ_API_KEY"
 SESSION_FILE = Path(__file__).parent / "instagram_session.json"
 
 # ─── DB CONNECTION (Unified with FoodHub) ───────────────────
 db = mysql.connector.connect(
     host="127.0.0.1",
     user="root",
-    password="IcKh@1201",
+    password="nish",
     database="foodhub"
 )
 cursor = db.cursor(dictionary=True)
@@ -219,6 +219,10 @@ def analyze_media(url, media_type="image"):
 
 def instagram_login():
     cl = Client()
+    cl.challenge_code_handler = lambda username, choice: input(
+        f"\n🔐 Instagram sent a verification code to {choice}.\nEnter the code: "
+    )
+    
     if SESSION_FILE.exists():
         try:
             cl.load_settings(SESSION_FILE)
@@ -227,12 +231,16 @@ def instagram_login():
             print(f"✅ Logged in via saved session as {INSTAGRAM_USERNAME}")
             return cl
         except Exception as e:
-            print(f"⚠️ Saved session invalid ({e}), logging in fresh...")
+            print(f"⚠️ Saved session invalid, logging in fresh...")
             SESSION_FILE.unlink(missing_ok=True)
+    
+    print("⏳ Waiting 10 seconds before fresh login...")
+    time.sleep(10)
+    
     try:
         cl.login(INSTAGRAM_USERNAME, INSTAGRAM_PASSWORD)
         cl.dump_settings(SESSION_FILE)
-        print(f"✅ Fresh login successful, session saved to {SESSION_FILE}")
+        print(f"✅ Fresh login successful!")
         return cl
     except Exception as e:
         print(f"❌ Instagram login failed: {e}")
@@ -278,13 +286,20 @@ def run_instagram_bot(menu, system_prompt):
                     cl.direct_send(reply, [msg.user_id])
                     print(f"🤖 [{username}] {reply}")
 
-                    if is_complete:
-                        order_id = save_order(username, session["state"])
-                        if order_id:
-                            confirm  = f"✅ Order #{order_id} placed! We'll deliver to {session['state']['address']} soon 🛵"
-                            cl.direct_send(confirm, [msg.user_id])
-                            print(f"✅ Order #{order_id} saved for {username}")
-                        del user_sessions[user_id]
+                    # Check both state AND if bot just confirmed the order
+                confirmation_keywords = ["order confirmed", "order placed", "will deliver", "cash on delivery"]
+                reply_confirms = any(kw in reply.lower() for kw in confirmation_keywords)
+
+                if is_complete or reply_confirms:
+                    print(f"🛒 Attempting to save order for {username}, state: {session['state']}")
+                    order_id = save_order(username, session["state"])
+                    if order_id:
+                        confirm = f"✅ Order #{order_id} placed! We'll deliver to {session['state']['address']} soon 🛵"
+                        cl.direct_send(confirm, [msg.user_id])
+                        print(f"✅ Order #{order_id} saved for {username}")
+                    else:
+                        print(f"❌ save_order returned None — check menu item names in DB")
+                    del user_sessions[user_id]
                 else:
                     media_to_process = []
                     if msg.media: media_to_process = msg.media if isinstance(msg.media, list) else [msg.media]
@@ -305,7 +320,7 @@ def run_instagram_bot(menu, system_prompt):
             if any(x in err_msg for x in ["challenge", "checkpoint", "404", "login_required"]):
                 print(f"❌ Instagram Challenge/Auth Error: {e}")
                 print("⚠️  The account requires manual verification or has been flagged.")
-                print("💡  FIX: Log in to @cow.1156 via a web browser, solve the prompt, then restart.")
+                print("💡  FIX: Log in to @foodhub527 via a web browser, solve the prompt, then restart.")
                 print("⌛  Backing off for 5 minutes...")
                 time.sleep(300) 
             else:

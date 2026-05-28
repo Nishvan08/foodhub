@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS users (
   INDEX idx_email (email),
   INDEX idx_role  (role)
 );
-
+select * from users;
 -- ─────────────────────────────────────────────
 --  USER SOCIALS
 -- ─────────────────────────────────────────────

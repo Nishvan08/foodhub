@@ -18,3 +18,8 @@
 [2026-05-05 20:24:56] Handle resolved: @whvb
 [2026-05-05 20:24:56] ERROR: python3 not found on this system
 [2026-05-05 20:24:56] send_instagram response: {"error":"python3 not found"}
+[2026-05-26 11:58:34] triggerInstagramNotif → http://127.0.0.1/foodHUb/php/api/send_instagram.php  payload={"user_id":8,"message":"Your FoodHub order #7 has been placed! \ud83c\udf54 We'll keep you updated."}
+[2026-05-26 11:58:34] Request received — user_id=8  message="Your FoodHub order #7 has been placed! 🍔 We'll keep you updated."
+[2026-05-26 11:58:34] Handle resolved: @wihdvb
+[2026-05-26 11:58:34] ERROR: python3 not found on this system
+[2026-05-26 11:58:34] send_instagram response: {"error":"python3 not found"}
